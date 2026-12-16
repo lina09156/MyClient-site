@@ -1,0 +1,184 @@
+﻿{
+  "info": {
+    "name": "MyClient API",
+    "_postman_id": "myclient-collection-2026",
+    "description": "Коллекция запросов для прогона всех эндпоинтов MyClient API. Перед использованием задайте переменную user_id в Environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "user_id", "value": "REPLACE_WITH_YOUR_USER_ID", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register success 201",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/register", "host": ["{{baseUrl}}"], "path": ["api", "register"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Test Master\",\n  \"email\": \"test_{{$timestamp}}@example.com\",\n  \"password\": \"1234\"\n}" }
+          }
+        },
+        {
+          "name": "Register empty 400 VALIDATION_ERROR",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/register", "host": ["{{baseUrl}}"], "path": ["api", "register"] },
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"\",\n  \"email\": \"\",\n  \"password\": \"\"\n}" }
+          }
+        },
+        {
+          "name": "Login success 200",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/login", "host": ["{{baseUrl}}"], "path": ["api", "login"] },
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"test@example.com\",\n  \"password\": \"1234\"\n}" }
+          }
+        },
+        {
+          "name": "Login wrong password 401 INVALID_CREDENTIALS",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/login", "host": ["{{baseUrl}}"], "path": ["api", "login"] },
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"test@example.com\",\n  \"password\": \"wrong\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "State",
+      "item": [
+        {
+          "name": "GET state with user_id",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/state?user_id={{user_id}}", "host": ["{{baseUrl}}"], "path": ["api", "state"], "query": [{ "key": "user_id", "value": "{{user_id}}" }] }
+          }
+        },
+        {
+          "name": "GET state without user_id",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/state", "host": ["{{baseUrl}}"], "path": ["api", "state"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Services",
+      "item": [
+        {
+          "name": "Create service 201",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/service", "host": ["{{baseUrl}}"], "path": ["api", "service"] },
+            "body": { "mode": "raw", "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"name\": \"Test Service\",\n  \"description\": \"desc\",\n  \"duration\": 30,\n  \"price\": 800\n}" }
+          }
+        },
+        {
+          "name": "Delete service 200",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/service/delete", "host": ["{{baseUrl}}"], "path": ["api", "service", "delete"] },
+            "body": { "mode": "raw", "raw": "{\n  \"id\": \"REPLACE_WITH_SERVICE_ID\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Masters",
+      "item": [
+        {
+          "name": "Create master 201",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/master", "host": ["{{baseUrl}}"], "path": ["api", "master"] },
+            "body": { "mode": "raw", "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"name\": \"Test Master\",\n  \"role\": \"Barber\",\n  \"color\": \"#fb7185\",\n  \"bio\": \"bio\",\n  \"photo\": \"\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Products",
+      "item": [
+        {
+          "name": "Create product 201",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/product", "host": ["{{baseUrl}}"], "path": ["api", "product"] },
+            "body": { "mode": "raw", "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"name\": \"Test Product\",\n  \"price\": 450,\n  \"stock\": 20,\n  \"photo\": \"\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Slots",
+      "item": [
+        {
+          "name": "Create slot 201",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/slot", "host": ["{{baseUrl}}"], "path": ["api", "slot"] },
+            "body": { "mode": "raw", "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"master_id\": \"REPLACE_WITH_MASTER_ID\",\n  \"date\": \"2026-12-25\",\n  \"time\": \"10:00\"\n}" }
+          }
+        },
+        {
+          "name": "Clear all slots 200",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/slots/clear", "host": ["{{baseUrl}}"], "path": ["api", "slots", "clear"] },
+            "body": { "mode": "raw", "raw": "{}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Appointments",
+      "item": [
+        {
+          "name": "Book appointment 201 with M:N",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/book", "host": ["{{baseUrl}}"], "path": ["api", "book"] },
+            "body": { "mode": "raw", "raw": "{\n  \"user_id\": \"{{user_id}}\",\n  \"slot_id\": null,\n  \"service_id\": \"REPLACE_WITH_SERVICE_ID\",\n  \"master_id\": \"REPLACE_WITH_MASTER_ID\",\n  \"date\": \"2026-12-25\",\n  \"time\": \"10:00\",\n  \"client_name\": \"Ivan Client\",\n  \"client_phone\": \"+79991234567\",\n  \"client_email\": \"client@example.com\",\n  \"products_wanted\": [\"REPLACE_WITH_PRODUCT_ID\"]\n}" }
+          }
+        },
+        {
+          "name": "Update status confirmed 200",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/status", "host": ["{{baseUrl}}"], "path": ["api", "status"] },
+            "body": { "mode": "raw", "raw": "{\n  \"id\": \"REPLACE_WITH_APPOINTMENT_ID\",\n  \"status\": \"confirmed\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Negative",
+      "item": [
+        {
+          "name": "404 unknown endpoint",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/unknown-endpoint", "host": ["{{baseUrl}}"], "path": ["api", "unknown-endpoint"] }
+          }
+        }
+      ]
+    }
+  ]
+}
+

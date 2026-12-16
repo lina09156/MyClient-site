@@ -1,0 +1,290 @@
+﻿'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const sqlitePath = path.join(__dirname, 'MyClient.sqlite');
+const jsonPath = path.join(__dirname, 'MyClient.json');
+const db = new DatabaseSync(sqlitePath);
+db.exec('PRAGMA busy_timeout = 5000');
+db.exec('PRAGMA foreign_keys = ON');
+
+function uid() {
+  return randomUUID();
+}
+
+const businessDefaults = {
+  id: 1, user_id: null, name: '', address: '', cover: ''
+};
+
+// Имена таблиц и полей задаются только здесь, а значения передаются
+// через параметры SQLite. Связи по ID сохраняются из старого проекта.
+const schema = {
+  users: {
+    id: 'TEXT PRIMARY KEY NOT NULL',
+    name: 'TEXT', email: 'TEXT UNIQUE', password: 'TEXT', created_at: 'TEXT'
+  },
+  business: {
+    id: 'INTEGER PRIMARY KEY CHECK (id = 1)',
+    user_id: 'TEXT', name: 'TEXT', address: 'TEXT', cover: 'TEXT'
+  },
+  services: {
+    id: 'TEXT PRIMARY KEY NOT NULL', user_id: 'TEXT', name: 'TEXT',
+    description: 'TEXT', duration: 'INTEGER', price: 'REAL', active: 'INTEGER'
+  },
+  masters: {
+    id: 'TEXT PRIMARY KEY NOT NULL', user_id: 'TEXT', name: 'TEXT',
+    role: 'TEXT', color: 'TEXT', bio: 'TEXT', photo: 'TEXT', active: 'INTEGER'
+  },
+  products: {
+    id: 'TEXT PRIMARY KEY NOT NULL', user_id: 'TEXT', name: 'TEXT',
+    price: 'REAL', stock: 'INTEGER', photo: 'TEXT', active: 'INTEGER'
+  },
+  slots: {
+    id: 'TEXT PRIMARY KEY NOT NULL', user_id: 'TEXT', master_id: 'TEXT',
+    date: 'TEXT', time: 'TEXT', booked: 'INTEGER'
+  },
+  clients: {
+    id: 'TEXT PRIMARY KEY NOT NULL', user_id: 'TEXT',
+    name: 'TEXT', phone: 'TEXT', email: 'TEXT', created_at: 'TEXT',
+    phone_key: 'TEXT', email_key: 'TEXT'
+  },
+  appointments: {
+    id: 'TEXT PRIMARY KEY NOT NULL', user_id: 'TEXT', slot_id: 'TEXT',
+    service_id: 'TEXT', master_id: 'TEXT', date: 'TEXT', time: 'TEXT',
+    client_name: 'TEXT', client_phone: 'TEXT', client_email: 'TEXT',
+    status: 'TEXT', products_wanted: 'TEXT', created_at: 'TEXT',
+    client_id: 'TEXT REFERENCES clients(id)'
+  }
+};
+
+const ownerTables = ['services', 'masters', 'products', 'slots', 'appointments'];
+
+function transaction(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function bind(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'boolean') return Number(value);
+  return value;
+}
+
+function readLegacy() {
+  let raw;
+  try {
+    raw = fs.readFileSync(jsonPath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  const data = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('В MyClient.json ожидался объект данных.');
+  }
+  return data;
+}
+
+const insert = {};
+
+function contact(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function findOrCreateClient(owner, name, phone, email, createdAt) {
+  const cleanName = contact(name);
+  const cleanPhone = contact(phone);
+  const cleanEmail = contact(email);
+  let phoneKey = cleanPhone.replace(/\D/g, '');
+  if (phoneKey.length === 11 && phoneKey.startsWith('8')) {
+    phoneKey = '7' + phoneKey.slice(1);
+  }
+  const emailKey = cleanEmail.toLowerCase();
+  const match = phoneKey
+    ? db.prepare('SELECT id FROM clients WHERE user_id IS ? AND phone_key = ? ORDER BY id LIMIT 1')
+        .get(bind(owner), phoneKey)
+    : emailKey
+      ? db.prepare("SELECT id FROM clients WHERE user_id IS ? AND email_key = ? AND phone_key = '' ORDER BY id LIMIT 1")
+          .get(bind(owner), emailKey)
+      : null;
+  if (match) return match.id;
+
+  const id = uid();
+  insert.clients.run(id, bind(owner), cleanName, cleanPhone, cleanEmail,
+    createdAt || new Date().toISOString(), phoneKey, emailKey);
+  return id;
+}
+
+try {
+  const version = db.prepare('PRAGMA user_version').get().user_version;
+  if (![0, 1, 2].includes(version)) {
+    throw new Error('Неподдерживаемая версия MyClient.sqlite: ' + version);
+  }
+
+  transaction(() => {
+    for (const [table, definition] of Object.entries(schema)) {
+      const fields = Object.keys(definition);
+      const columns = fields.map(field => `${field} ${definition[field]}`);
+      db.exec(`CREATE TABLE IF NOT EXISTS ${table} (${columns.join(', ')})`);
+      if (table === 'appointments' &&
+          !db.prepare('PRAGMA table_info(appointments)').all().some(col => col.name === 'client_id')) {
+        db.exec('ALTER TABLE appointments ADD COLUMN client_id TEXT REFERENCES clients(id)');
+      }
+      const placeholders = fields.map(() => '?').join(', ');
+      insert[table] = db.prepare(
+        `INSERT INTO ${table} (${fields.join(', ')}) VALUES (${placeholders})`
+      );
+    }
+    for (const table of ownerTables) {
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_owner ON ${table} (user_id)`);
+    }
+
+    db.exec('CREATE INDEX IF NOT EXISTS idx_clients_owner_phone ON clients(user_id, phone_key)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_clients_owner_email ON clients(user_id, email_key)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_appointments_client ON appointments(client_id)');
+
+    if (version === 0) {
+      const old = readLegacy();
+      const oldBusiness = old?.business;
+      if (oldBusiness != null &&
+          (typeof oldBusiness !== 'object' || Array.isArray(oldBusiness))) {
+        throw new Error('В MyClient.json поле business должно быть объектом.');
+      }
+      const business = { ...businessDefaults, ...oldBusiness, id: 1 };
+      insert.business.run(1, bind(business.user_id), bind(business.name),
+        bind(business.address), bind(business.cover));
+
+      for (const table of ['users', ...ownerTables]) {
+        const rows = old?.[table] ?? [];
+        if (!Array.isArray(rows)) {
+          throw new Error(`В MyClient.json поле ${table} должно быть массивом.`);
+        }
+        const fields = Object.keys(schema[table]);
+        for (const row of rows) {
+          if (!row || typeof row !== 'object' || Array.isArray(row) ||
+              typeof row.id !== 'string' || !row.id) {
+            throw new Error(`В разделе ${table} найдена запись без корректного ID.`);
+          }
+          const values = fields.map(field => {
+            if (table === 'appointments' && field === 'client_id') return null;
+            const value = row[field];
+            if (field === 'products_wanted' && Array.isArray(value)) {
+              return JSON.stringify(value);
+            }
+            return bind(value);
+          });
+          insert[table].run(...values);
+        }
+      }
+    }
+    if (version < 2) {
+      const oldVisits = db.prepare(`SELECT id, user_id, client_name, client_phone,
+        client_email, created_at FROM appointments WHERE client_id IS NULL ORDER BY created_at, id`).all();
+      const link = db.prepare('UPDATE appointments SET client_id = ? WHERE id = ?');
+      for (const visit of oldVisits) {
+        const clientId = findOrCreateClient(visit.user_id, visit.client_name,
+          visit.client_phone, visit.client_email, visit.created_at);
+        link.run(clientId, visit.id);
+      }
+      db.exec('PRAGMA user_version = 2');
+    }
+  });
+} catch (error) {
+  db.close();
+  throw new Error('Не удалось подготовить SQLite для MyClient: ' + error.message, {
+    cause: error
+  });
+}
+
+function mutation(sql) {
+  const stmt = db.prepare(sql);
+  return { run: (...values) => stmt.run(...values.map(bind)) };
+}
+
+function append(table, map = values => values) {
+  return { run: (...values) => insert[table].run(...map(values).map(bind)) };
+}
+
+function getOne(sql) {
+  const stmt = db.prepare(sql);
+  return { get: (...values) => stmt.get(...values.map(bind)) ?? null };
+}
+
+function lists(table, compare) {
+  const byOwner = db.prepare(`SELECT * FROM ${table} WHERE user_id = ?`);
+  const all = db.prepare(`SELECT * FROM ${table}`);
+  return [
+    { all: ownerId => byOwner.all(bind(ownerId)).sort(compare) },
+    { all: () => all.all().sort(compare) }
+  ];
+}
+
+const byName = (a, b) => String(a.name ?? '').localeCompare(String(b.name ?? ''));
+const byTime = (a, b) => `${a.date ?? ''}${a.time ?? ''}`
+  .localeCompare(`${b.date ?? ''}${b.time ?? ''}`);
+
+const [getServices, getServicesAll] = lists('services', byName);
+const [getMasters, getMastersAll] = lists('masters', byName);
+const [getProducts, getProductsAll] = lists('products', byName);
+const [getSlots, getSlotsAll] = lists('slots', byTime);
+const [getAppointments, getAppointmentsAll] = lists('appointments', (a, b) => byTime(b, a));
+
+const queries = {
+  addUser: append('users', ([id, name, email, password]) =>
+    [id, name, email, password, new Date().toISOString()]),
+  getUserByEmail: getOne('SELECT * FROM users WHERE email = ?'),
+  getUserById: getOne('SELECT * FROM users WHERE id = ?'),
+
+  getBusiness: getOne('SELECT * FROM business WHERE id = 1'),
+  updateBusiness: mutation('UPDATE business SET name = ?, address = ?, cover = ? WHERE id = 1'),
+
+  getServices, getServicesAll,
+  addService: append('services'),
+  deleteService: mutation('DELETE FROM services WHERE id = ?'),
+
+  getMasters, getMastersAll,
+  addMaster: append('masters'),
+  deleteMaster: mutation('DELETE FROM masters WHERE id = ?'),
+
+  getProducts, getProductsAll,
+  addProduct: append('products'),
+  deleteProduct: mutation('DELETE FROM products WHERE id = ?'),
+
+  getSlots, getSlotsAll,
+  addSlot: append('slots', ([id, userId, masterId, date, time]) =>
+    [id, userId, masterId, date, time, 0]),
+  deleteSlot: mutation('DELETE FROM slots WHERE id = ?'),
+  clearSlots: mutation('DELETE FROM slots'),
+  markSlotBooked: mutation('UPDATE slots SET booked = 1 WHERE id = ?'),
+
+  getAppointments, getAppointmentsAll,
+  addAppointment: { run: (...values) => transaction(() => {
+    const [, owner, slotId, , , , , name, phone, email] = values;
+    const createdAt = new Date().toISOString();
+    const clientId = findOrCreateClient(owner, name, phone, email, createdAt);
+    insert.appointments.run(...values.map(bind), createdAt, clientId);
+    if (slotId) queries.markSlotBooked.run(slotId);
+    return clientId;
+  }) },
+  updateStatus: mutation('UPDATE appointments SET status = ? WHERE id = ?')
+};
+
+function resetAll() {
+  transaction(() => {
+    for (const table of ownerTables) db.exec(`DELETE FROM ${table}`);
+    db.exec('DELETE FROM clients');
+    db.exec("UPDATE business SET user_id = NULL, name = '', address = '', cover = '' WHERE id = 1");
+  });
+}
+
+module.exports = { queries, uid, resetAll };

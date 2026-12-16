@@ -1,0 +1,13 @@
+Как запускать в повер шелл:
+
+Колледж:
+
+cd Desktop\MyClient-site
+npm install
+node server.js
+
+Дома:
+
+cd $env:USERPROFILE\Desktop\MyClient-site
+npm install
+node server.js
